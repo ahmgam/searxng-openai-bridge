@@ -10,6 +10,8 @@ if (!OPENAI_API_KEY || !OPENAI_SEARCH_URL) {
   process.exit(1);
 }
 
+console.log('Config:', { PORT, OPENAI_SEARCH_URL, OPENAI_SEARCH_MODEL, keyPrefix: OPENAI_API_KEY?.slice(0, 12) + '...' });
+
 function parseBody(req) {
   return new Promise((resolve) => {
     let body = '';
@@ -27,6 +29,8 @@ function parseBody(req) {
 const server = http.createServer(async (req, res) => {
   const { method, url } = req;
 
+  console.log(`=> ${method} ${url}`);
+
   if (method !== 'POST' && method !== 'GET') {
     res.writeHead(405);
     return res.end('Method not allowed');
@@ -42,6 +46,8 @@ const server = http.createServer(async (req, res) => {
     query = body.q || body.query;
   }
 
+  console.log('Query:', query);
+
   if (!query) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ error: 'Missing query' }));
@@ -52,8 +58,13 @@ const server = http.createServer(async (req, res) => {
     model: OPENAI_SEARCH_MODEL,
   };
 
+  console.log('Upstream payload:', JSON.stringify(openaiPayload));
+
   try {
-    const openaiResp = await fetch(OPENAI_SEARCH_URL, {
+    const upstreamUrl = OPENAI_SEARCH_URL;
+    console.log('Fetching:', upstreamUrl);
+
+    const openaiResp = await fetch(upstreamUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${OPENAI_API_KEY}`,
@@ -62,18 +73,26 @@ const server = http.createServer(async (req, res) => {
       body: JSON.stringify(openaiPayload),
     });
 
+    console.log('Upstream status:', openaiResp.status);
+
     if (!openaiResp.ok) {
       const text = await openaiResp.text();
+      console.log('Upstream error body:', text.slice(0, 1000));
       res.writeHead(openaiResp.status, { 'Content-Type': 'text/plain' });
       return res.end(text);
     }
 
     const data = await openaiResp.json();
+    console.log('Upstream response keys:', Object.keys(data));
+    console.log('Upstream response preview:', JSON.stringify(data).slice(0, 500));
 
-    const results = (data.data || []).map((item) => ({
-      title: item.title || item.name || 'No title',
+    const rawItems = data.data || data.results || data.choices || data.documents || [];
+    console.log('Raw items count:', rawItems.length);
+
+    const results = rawItems.map((item) => ({
+      title: item.title || item.name || item.document || 'No title',
       url: item.url || item.link || '',
-      content: item.snippet || item.description || '',
+      content: item.snippet || item.description || item.text || item.content || '',
       engine: 'openai',
     }));
 
@@ -83,9 +102,11 @@ const server = http.createServer(async (req, res) => {
       results,
     };
 
+    console.log('Response results count:', results.length);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(searxLikeResponse));
   } catch (err) {
+    console.error('Fetch error:', err);
     res.writeHead(502, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: err.message }));
   }
