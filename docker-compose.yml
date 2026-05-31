@@ -1,0 +1,11 @@
+version: "3.9"
+
+services:
+  bridge:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - OPENAI_API_KEY=sk-your-key-here
+      - OPENAI_SEARCH_URL=https://api.openai.com/v1/search
+      - OPENAI_SEARCH_MODEL=gpt-4o-search-preview
